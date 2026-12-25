@@ -47,11 +47,7 @@ impl StereoTransform {
                 let f = self.original_image.get_pixel(i, j);
                 let off = (i + self.trans_num.rem_euclid(width as i32) as u32) % width;
                 let o = self.original_image.get_pixel(off, j);
-                out.put_pixel(
-                    i,
-                    j,
-                    Rgba([f[0] ^ o[0], f[1] ^ o[1], f[2] ^ o[2], 255]),
-                );
+                out.put_pixel(i, j, Rgba([f[0] ^ o[0], f[1] ^ o[1], f[2] ^ o[2], 255]));
             }
         }
         self.transform = out;
@@ -106,9 +102,15 @@ mod tests {
         let mut st = StereoTransform::new(img);
         st.set_offset(1);
         // 像素0 与 像素1 XOR
-        assert_eq!(*st.get_image().get_pixel(0, 0), Rgba([0xFF, 0xFF, 0xFF, 255]));
+        assert_eq!(
+            *st.get_image().get_pixel(0, 0),
+            Rgba([0xFF, 0xFF, 0xFF, 255])
+        );
         // 像素1 与 像素0（回绕）XOR
-        assert_eq!(*st.get_image().get_pixel(1, 0), Rgba([0xFF, 0xFF, 0xFF, 255]));
+        assert_eq!(
+            *st.get_image().get_pixel(1, 0),
+            Rgba([0xFF, 0xFF, 0xFF, 255])
+        );
     }
 
     #[test]

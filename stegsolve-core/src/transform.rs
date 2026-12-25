@@ -55,11 +55,16 @@ impl Transform {
         self.trans_num
     }
 
-    /// 当前变换的中文/英文描述（与原版一致）。
+    /// 当前变换的英文描述（供英文界面 / MCP 使用）。
     pub fn get_text(&self) -> String {
+        self.get_text_en()
+    }
+
+    /// 英文描述。
+    pub fn get_text_en(&self) -> String {
         match self.trans_num {
-            0 => "正常图像".to_string(),
-            1 => "颜色反转 (Xor)".to_string(),
+            0 => "Normal image".to_string(),
+            1 => "Colour inversion (Xor)".to_string(),
             2..=9 => format!("Alpha plane {}", 9 - self.trans_num),
             10..=17 => format!("Red plane {}", 17 - self.trans_num),
             18..=25 => format!("Green plane {}", 25 - self.trans_num),
@@ -71,6 +76,27 @@ impl Transform {
             38 => "Random colour map 1".to_string(),
             39 => "Random colour map 2".to_string(),
             40 => "Random colour map 3".to_string(),
+            41 => "Grayscale".to_string(),
+            _ => String::new(),
+        }
+    }
+
+    /// 中文描述。
+    pub fn get_text_zh(&self) -> String {
+        match self.trans_num {
+            0 => "正常图像".to_string(),
+            1 => "颜色反转 (Xor)".to_string(),
+            2..=9 => format!("透明度位平面 {}", 9 - self.trans_num),
+            10..=17 => format!("红色位平面 {}", 17 - self.trans_num),
+            18..=25 => format!("绿色位平面 {}", 25 - self.trans_num),
+            26..=33 => format!("蓝色位平面 {}", 33 - self.trans_num),
+            34 => "完整透明度通道".to_string(),
+            35 => "完整红色通道".to_string(),
+            36 => "完整绿色通道".to_string(),
+            37 => "完整蓝色通道".to_string(),
+            38 => "随机颜色映射 1".to_string(),
+            39 => "随机颜色映射 2".to_string(),
+            40 => "随机颜色映射 3".to_string(),
             41 => "灰度".to_string(),
             _ => String::new(),
         }
@@ -158,7 +184,11 @@ impl Transform {
         let img = &self.original_image;
         let mut out = RgbaImage::new(img.width(), img.height());
         for (x, y, p) in img.enumerate_pixels() {
-            let v = if p[0] == p[1] && p[1] == p[2] { 0xffffff } else { 0 };
+            let v = if p[0] == p[1] && p[1] == p[2] {
+                0xffffff
+            } else {
+                0
+            };
             out.put_pixel(x, y, Self::rgb_pixel(v));
         }
         self.transformed_image = out;
@@ -178,7 +208,10 @@ impl Transform {
             36 => self.transform_mask(0x0000ff00),
             37 => self.transform_mask(0x000000ff),
             38..=40 => {
-                self.rand_seed = self.rand_seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+                self.rand_seed = self
+                    .rand_seed
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1);
                 let mut rng = Rng::new(self.rand_seed);
                 self.transformed_image = random_map(&self.original_image, &mut rng);
             }
@@ -263,21 +296,24 @@ mod tests {
     }
 
     #[test]
-    fn trans_text_matches_original() {
+    fn trans_text_is_localized() {
         let mut t = Transform::from_rgba(make_img());
-        assert_eq!(t.get_text(), "正常图像");
+        assert_eq!(t.get_text_zh(), "正常图像");
+        assert_eq!(t.get_text_en(), "Normal image");
         t.set_trans(2);
-        assert_eq!(t.get_text(), "Alpha plane 7");
+        assert_eq!(t.get_text_zh(), "透明度位平面 7");
+        assert_eq!(t.get_text_en(), "Alpha plane 7");
         t.set_trans(9);
-        assert_eq!(t.get_text(), "Alpha plane 0");
+        assert_eq!(t.get_text_en(), "Alpha plane 0");
         t.set_trans(10);
-        assert_eq!(t.get_text(), "Red plane 7");
+        assert_eq!(t.get_text_en(), "Red plane 7");
         t.set_trans(33);
-        assert_eq!(t.get_text(), "Blue plane 0");
+        assert_eq!(t.get_text_en(), "Blue plane 0");
         t.set_trans(34);
-        assert_eq!(t.get_text(), "Full alpha");
+        assert_eq!(t.get_text_en(), "Full alpha");
         t.set_trans(41);
-        assert_eq!(t.get_text(), "灰度");
+        assert_eq!(t.get_text_zh(), "灰度");
+        assert_eq!(t.get_text_en(), "Grayscale");
     }
 
     #[test]
@@ -383,7 +419,15 @@ mod tests {
         img.put_pixel(2, 0, Rgba([9, 9, 9, 255]));
         let mut rng = Rng::new(5);
         let out = random_palette_map(&img, &mut rng).expect("应走调色板映射");
-        assert_eq!(out.get_pixel(0, 0), out.get_pixel(1, 0), "同色必须映射为同色");
-        assert_ne!(out.get_pixel(0, 0), out.get_pixel(2, 0), "不同色应分配不同随机色（极小概率碰撞除外）");
+        assert_eq!(
+            out.get_pixel(0, 0),
+            out.get_pixel(1, 0),
+            "同色必须映射为同色"
+        );
+        assert_ne!(
+            out.get_pixel(0, 0),
+            out.get_pixel(2, 0),
+            "不同色应分配不同随机色（极小概率碰撞除外）"
+        );
     }
 }

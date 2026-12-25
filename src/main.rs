@@ -1,11 +1,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")] // release 下隐藏 Windows 控制台
 #![allow(rustdoc::missing_crate_level_docs)]
 
-mod apng_decoder;
+mod app;
+mod file_dialog;
 mod fileanalysis;
 mod frames;
+mod i18n;
 mod mcp;
-mod app;
 
 use app::StegApp;
 
@@ -20,15 +21,21 @@ fn main() {
         ..Default::default()
     };
 
+    let initial = std::env::args_os().nth(1).map(std::path::PathBuf::from);
+
     if let Err(e) = eframe::run_native(
         "StegSolve-rs",
         options,
         Box::new(|cc| {
             install_fonts(&cc.egui_ctx);
-            Ok(Box::new(StegApp::new()))
+            let mut app = StegApp::new();
+            if let Some(path) = initial {
+                app.open_path(path);
+            }
+            Ok(Box::new(app))
         }),
     ) {
-        eprintln!("启动失败: {}", e);
+        eprintln!("Failed to start: {e}");
     }
 }
 
