@@ -66,7 +66,10 @@ fn b64(bytes: &[u8]) -> String {
 
 /// 文件格式分析报告。
 pub fn op_analyze_format(path: &str) -> String {
-    crate::fileanalysis::analyse_file_format(path).join("\n")
+    match stegsolve_core::fileanalysis::analyse_file(path) {
+        Ok(report) => report.text(),
+        Err(e) => format!("Analysis failed: {e}"),
+    }
 }
 
 /// 列出 0..=41 号变换名称。
@@ -773,6 +776,16 @@ mod tests {
         let path = write_tmp_png("mcp_analyze.png", &img);
         let r = op_analyze_format(&path);
         assert!(r.contains("PNG"), "应识别为 PNG: {r}");
+        let mut bytes = std::fs::read(&path).unwrap();
+        for (height, warning) in [(4u32, "Suggested height: 8"), (10, "may be truncated")] {
+            bytes[20..24].copy_from_slice(&height.to_be_bytes());
+            let crc = crc32fast::hash(&bytes[12..29]);
+            bytes[29..33].copy_from_slice(&crc.to_be_bytes());
+            std::fs::write(&path, &bytes).unwrap();
+            let report = op_analyze_format(&path);
+            assert!(report.contains(warning), "{report}");
+        }
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]
