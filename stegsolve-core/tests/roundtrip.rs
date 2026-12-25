@@ -75,5 +75,9 @@ fn hide_and_recover_multichannel_lsb_first() {
         include_hex: false,
     };
     let data = generate_extract(&img, &opt);
-    assert_eq!(&data[..message.len()], message, "LSB-First 多通道往返必须一致");
+    assert_eq!(
+        &data[..message.len()],
+        message,
+        "LSB-First 多通道往返必须一致"
+    );
 }

@@ -163,7 +163,11 @@ struct BitWriter {
 
 impl BitWriter {
     fn new(len: usize) -> Self {
-        Self { bytes: vec![0u8; len], bit_pos: 128, byte_pos: 0 }
+        Self {
+            bytes: vec![0u8; len],
+            bit_pos: 128,
+            byte_pos: 0,
+        }
     }
 
     #[inline]
@@ -225,13 +229,14 @@ pub fn generate_extract(image: &RgbaImage, opt: &ExtractOptions) -> Vec<u8> {
         return Vec::new();
     }
     let total_bits = image.width() as u64 * image.height() as u64 * maskbits as u64;
-    let len = ((total_bits + 7) / 8) as usize;
+    let len = total_bits.div_ceil(8) as usize;
     let mut w = BitWriter::new(len);
 
     let (width, height) = (image.width(), image.height());
     let handle = |x: u32, y: u32, w: &mut BitWriter| {
         let p = image.get_pixel(x, y);
-        let value = ((p[0] as u32) << 24) | ((p[1] as u32) << 16) | ((p[2] as u32) << 8) | p[3] as u32;
+        let value =
+            ((p[0] as u32) << 24) | ((p[1] as u32) << 16) | ((p[2] as u32) << 8) | p[3] as u32;
         extract_pixel(value, opt, opt_mask, w);
     };
 
@@ -315,7 +320,10 @@ mod tests {
         let data = generate_extract(&img, &opt);
         // 顺序应为 R(=1) 然后 B(=0)：高位先写 -> 0b1000_0000 = 0x80
         // 若像修复前那样反成 B,R，则会得到 0x40
-        assert_eq!(data[0], 0x80, "LSB-First RGB 必须按 R,G,B 顺序（红蓝不能对调）");
+        assert_eq!(
+            data[0], 0x80,
+            "LSB-First RGB 必须按 R,G,B 顺序（红蓝不能对调）"
+        );
     }
 
     /// 对照：BGR 顺序下同样的输入应得到 0x40（R 和 B 互换）。
@@ -369,7 +377,13 @@ mod tests {
             ..Default::default()
         };
         let rgb = generate_extract(&img, &base);
-        let bgr = generate_extract(&img, &ExtractOptions { rgb_order: RgbOrder::Bgr, ..base.clone() });
+        let bgr = generate_extract(
+            &img,
+            &ExtractOptions {
+                rgb_order: RgbOrder::Bgr,
+                ..base.clone()
+            },
+        );
         assert_eq!(rgb, bgr, "单通道下 RGB/BGR 顺序结果应一致");
     }
 
@@ -388,7 +402,10 @@ mod tests {
             .with(Channel::Red, 0)
             .with(Channel::Green, 0)
             .with(Channel::Blue, 0);
-        let opt = ExtractOptions { channels, ..Default::default() };
+        let opt = ExtractOptions {
+            channels,
+            ..Default::default()
+        };
         let data = generate_extract(&img, &opt);
         assert_eq!(data.len(), 2);
     }
@@ -425,10 +442,16 @@ mod tests {
             direction: ExtractDirection::Row,
             ..Default::default()
         };
-        let opt_col = ExtractOptions { direction: ExtractDirection::Column, ..opt_row.clone() };
+        let opt_col = ExtractOptions {
+            direction: ExtractDirection::Column,
+            ..opt_row.clone()
+        };
         // row: (0,0)(1,0)(0,1)(1,1) -> 1,0,0,1 ; col: (0,0)(0,1)(1,0)(1,1) -> 1,0,0,1
         // 这里两者恰好相同，所以改用非对称图案验证差异
-        let _ = (generate_extract(&img, &opt_row), generate_extract(&img, &opt_col));
+        let _ = (
+            generate_extract(&img, &opt_row),
+            generate_extract(&img, &opt_col),
+        );
 
         let mut img2 = RgbaImage::new(2, 2);
         img2.put_pixel(0, 0, Rgba([0, 0, 1, 255]));

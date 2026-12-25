@@ -158,7 +158,11 @@ impl Transform {
         let img = &self.original_image;
         let mut out = RgbaImage::new(img.width(), img.height());
         for (x, y, p) in img.enumerate_pixels() {
-            let v = if p[0] == p[1] && p[1] == p[2] { 0xffffff } else { 0 };
+            let v = if p[0] == p[1] && p[1] == p[2] {
+                0xffffff
+            } else {
+                0
+            };
             out.put_pixel(x, y, Self::rgb_pixel(v));
         }
         self.transformed_image = out;
@@ -178,7 +182,10 @@ impl Transform {
             36 => self.transform_mask(0x0000ff00),
             37 => self.transform_mask(0x000000ff),
             38..=40 => {
-                self.rand_seed = self.rand_seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+                self.rand_seed = self
+                    .rand_seed
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1);
                 let mut rng = Rng::new(self.rand_seed);
                 self.transformed_image = random_map(&self.original_image, &mut rng);
             }
@@ -383,7 +390,15 @@ mod tests {
         img.put_pixel(2, 0, Rgba([9, 9, 9, 255]));
         let mut rng = Rng::new(5);
         let out = random_palette_map(&img, &mut rng).expect("应走调色板映射");
-        assert_eq!(out.get_pixel(0, 0), out.get_pixel(1, 0), "同色必须映射为同色");
-        assert_ne!(out.get_pixel(0, 0), out.get_pixel(2, 0), "不同色应分配不同随机色（极小概率碰撞除外）");
+        assert_eq!(
+            out.get_pixel(0, 0),
+            out.get_pixel(1, 0),
+            "同色必须映射为同色"
+        );
+        assert_ne!(
+            out.get_pixel(0, 0),
+            out.get_pixel(2, 0),
+            "不同色应分配不同随机色（极小概率碰撞除外）"
+        );
     }
 }

@@ -1,11 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")] // release 下隐藏 Windows 控制台
 #![allow(rustdoc::missing_crate_level_docs)]
 
-mod apng_decoder;
+mod app;
 mod fileanalysis;
 mod frames;
 mod mcp;
-mod app;
 
 use app::StegApp;
 

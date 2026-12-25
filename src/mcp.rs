@@ -11,13 +11,13 @@ use std::sync::{Arc, Mutex};
 use base64::Engine;
 use image::RgbaImage;
 
-use rmcp::{
-    handler::server::{router::tool::ToolRouter, wrapper::Parameters},
-    model::{CallToolResult, Content, ServerCapabilities, ServerInfo},
-    schemars, tool, tool_handler, tool_router, ErrorData, ServerHandler,
-};
 use rmcp::transport::streamable_http_server::{
     session::local::LocalSessionManager, StreamableHttpServerConfig, StreamableHttpService,
+};
+use rmcp::{
+    handler::server::{router::tool::ToolRouter, wrapper::Parameters},
+    model::{CallToolResult, ContentBlock, ServerCapabilities, ServerConfig},
+    schemars, tool, tool_handler, tool_router, ErrorData, ServerHandler,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -92,7 +92,11 @@ pub fn op_render_transform(path: &str, trans: i32) -> Result<(Vec<u8>, u32, u32,
 }
 
 /// 渲染某通道某位平面。channel: r/g/b/a，plane: 0(LSB)..7(MSB)。
-pub fn op_bit_plane(path: &str, channel: &str, plane: u8) -> Result<(Vec<u8>, u32, u32, String), String> {
+pub fn op_bit_plane(
+    path: &str,
+    channel: &str,
+    plane: u8,
+) -> Result<(Vec<u8>, u32, u32, String), String> {
     let plane = plane.min(7);
     let base: i32 = match channel.to_ascii_lowercase().as_str() {
         "a" | "alpha" => 2,
@@ -218,23 +222,69 @@ pub fn op_auto_lsb(path: &str, min_len: usize) -> Result<String, String> {
     };
 
     let configs: Vec<(String, ChannelMask, BitOrder, ExtractDirection)> = vec![
-        ("RGB bit0, MSB, 行".into(), mk(&[0], &[0], &[0], &[]), BitOrder::MsbFirst, ExtractDirection::Row),
-        ("RGB bit0, LSB, 行".into(), mk(&[0], &[0], &[0], &[]), BitOrder::LsbFirst, ExtractDirection::Row),
-        ("RGB bit0, MSB, 列".into(), mk(&[0], &[0], &[0], &[]), BitOrder::MsbFirst, ExtractDirection::Column),
-        ("Red bit0, MSB, 行".into(), mk(&[0], &[], &[], &[]), BitOrder::MsbFirst, ExtractDirection::Row),
-        ("Green bit0, MSB, 行".into(), mk(&[], &[0], &[], &[]), BitOrder::MsbFirst, ExtractDirection::Row),
-        ("Blue bit0, MSB, 行".into(), mk(&[], &[], &[0], &[]), BitOrder::MsbFirst, ExtractDirection::Row),
-        ("Alpha bit0, MSB, 行".into(), mk(&[], &[], &[], &[0]), BitOrder::MsbFirst, ExtractDirection::Row),
+        (
+            "RGB bit0, MSB, 行".into(),
+            mk(&[0], &[0], &[0], &[]),
+            BitOrder::MsbFirst,
+            ExtractDirection::Row,
+        ),
+        (
+            "RGB bit0, LSB, 行".into(),
+            mk(&[0], &[0], &[0], &[]),
+            BitOrder::LsbFirst,
+            ExtractDirection::Row,
+        ),
+        (
+            "RGB bit0, MSB, 列".into(),
+            mk(&[0], &[0], &[0], &[]),
+            BitOrder::MsbFirst,
+            ExtractDirection::Column,
+        ),
+        (
+            "Red bit0, MSB, 行".into(),
+            mk(&[0], &[], &[], &[]),
+            BitOrder::MsbFirst,
+            ExtractDirection::Row,
+        ),
+        (
+            "Green bit0, MSB, 行".into(),
+            mk(&[], &[0], &[], &[]),
+            BitOrder::MsbFirst,
+            ExtractDirection::Row,
+        ),
+        (
+            "Blue bit0, MSB, 行".into(),
+            mk(&[], &[], &[0], &[]),
+            BitOrder::MsbFirst,
+            ExtractDirection::Row,
+        ),
+        (
+            "Alpha bit0, MSB, 行".into(),
+            mk(&[], &[], &[], &[0]),
+            BitOrder::MsbFirst,
+            ExtractDirection::Row,
+        ),
     ];
 
     let mut report = String::from("auto_lsb 结果（每个配置列出可疑可打印串）:\n");
     let mut any_flag = false;
     for (label, channels, bit_order, direction) in configs {
-        let opt = ExtractOptions { channels, direction, bit_order, rgb_order: RgbOrder::Rgb, include_hex: false };
+        let opt = ExtractOptions {
+            channels,
+            direction,
+            bit_order,
+            rgb_order: RgbOrder::Rgb,
+            include_hex: false,
+        };
         let data = generate_extract(&img, &opt);
         let mut runs = printable_runs(&data, min_len);
         // flag 候选优先、其次最长，最多 5 条
-        runs.sort_by(|a, b| (looks_like_flag(b), b.len()).cmp(&(looks_like_flag(a), a.len())));
+        runs.sort_by_key(|s| {
+            (
+                std::cmp::Reverse(looks_like_flag(s)),
+                std::cmp::Reverse(s.len()),
+            )
+        });
         runs.truncate(5);
         report.push_str(&format!("\n[{label}]\n"));
         if runs.is_empty() {
@@ -258,7 +308,11 @@ pub fn op_auto_lsb(path: &str, min_len: usize) -> Result<String, String> {
     Ok(report)
 }
 
-pub fn op_combine(path1: &str, path2: &str, mode: i32) -> Result<(Vec<u8>, u32, u32, String), String> {
+pub fn op_combine(
+    path1: &str,
+    path2: &str,
+    mode: i32,
+) -> Result<(Vec<u8>, u32, u32, String), String> {
     let a = load_rgba(path1)?;
     let b = load_rgba(path2)?;
     let m = CombineMode::from_index(mode);
@@ -285,7 +339,9 @@ pub fn op_frame_count(path: &str) -> Result<usize, String> {
 pub fn op_extract_frame(path: &str, index: usize) -> Result<(Vec<u8>, u32, u32, usize), String> {
     let frames = crate::frames::load_frames(path).map_err(|e| format!("加载帧失败: {e}"))?;
     let total = frames.len();
-    let f = frames.get(index).ok_or_else(|| format!("帧下标越界: {index}（共 {total} 帧）"))?;
+    let f = frames
+        .get(index)
+        .ok_or_else(|| format!("帧下标越界: {index}（共 {total} 帧）"))?;
     let out = maybe_downscale(f, 2048);
     let (w, h) = out.dimensions();
     Ok((png_bytes(&out)?, w, h, total))
@@ -373,7 +429,7 @@ pub struct StereoArg {
 
 #[derive(serde::Deserialize, schemars::JsonSchema)]
 pub struct FrameArg {
-    /// 图片（GIF/APNG/WebP）绝对路径
+    /// Absolute path to the input image.
     pub path: String,
     /// 帧下标（从 0 起）
     pub index: usize,
@@ -390,7 +446,11 @@ pub struct StegMcp {
 
 impl StegMcp {
     pub fn new(log: SharedLog, requests: Arc<AtomicUsize>) -> Self {
-        Self { tool_router: Self::tool_router(), log, requests }
+        Self {
+            tool_router: Self::tool_router(),
+            log,
+            requests,
+        }
     }
 
     fn note(&self, msg: impl Into<String>) {
@@ -409,40 +469,72 @@ impl StegMcp {
     }
 
     fn image_result(caption: String, png: Vec<u8>) -> CallToolResult {
-        CallToolResult::success(vec![Content::text(caption), Content::image(b64(&png), "image/png")])
+        CallToolResult::success(vec![
+            ContentBlock::text(caption),
+            ContentBlock::image(b64(&png), "image/png"),
+        ])
     }
 }
 
 #[tool_router]
 impl StegMcp {
-    #[tool(description = "分析图片文件格式（PNG/BMP/GIF/JPEG/APNG 等），返回结构化报告（含 chunk、尺寸、CRC 等）")]
-    fn analyze_format(&self, Parameters(PathArg { path }): Parameters<PathArg>) -> Result<CallToolResult, ErrorData> {
+    #[tool(
+        description = "分析图片文件格式（PNG/BMP/GIF/JPEG/APNG 等），返回结构化报告（含 chunk、尺寸、CRC 等）"
+    )]
+    fn analyze_format(
+        &self,
+        Parameters(PathArg { path }): Parameters<PathArg>,
+    ) -> Result<CallToolResult, ErrorData> {
         self.note(format!("analyze_format({path})"));
-        Ok(CallToolResult::success(vec![Content::text(op_analyze_format(&path))]))
+        Ok(CallToolResult::success(vec![ContentBlock::text(
+            op_analyze_format(&path),
+        )]))
     }
 
     #[tool(description = "列出全部 0..=41 号图像变换的名称，供 render_transform 选择")]
     fn list_transforms(&self) -> Result<CallToolResult, ErrorData> {
         self.note("list_transforms()");
-        Ok(CallToolResult::success(vec![Content::text(op_list_transforms())]))
+        Ok(CallToolResult::success(vec![ContentBlock::text(
+            op_list_transforms(),
+        )]))
     }
 
-    #[tool(description = "渲染指定编号(0..=41)的变换并以 PNG 图片返回，便于模型直接观察位平面/通道等")]
-    fn render_transform(&self, Parameters(RenderArg { path, transform }): Parameters<RenderArg>) -> Result<CallToolResult, ErrorData> {
+    #[tool(
+        description = "渲染指定编号(0..=41)的变换并以 PNG 图片返回，便于模型直接观察位平面/通道等"
+    )]
+    fn render_transform(
+        &self,
+        Parameters(RenderArg { path, transform }): Parameters<RenderArg>,
+    ) -> Result<CallToolResult, ErrorData> {
         self.note(format!("render_transform({path}, {transform})"));
         let (png, w, h, name) = op_render_transform(&path, transform).map_err(Self::err)?;
-        Ok(Self::image_result(format!("变换 {transform}: {name}（{w}x{h}）"), png))
+        Ok(Self::image_result(
+            format!("变换 {transform}: {name}（{w}x{h}）"),
+            png,
+        ))
     }
 
     #[tool(description = "渲染某通道某位平面为 PNG。channel=r/g/b/a，plane=0(LSB)..7(MSB)")]
-    fn bit_plane(&self, Parameters(BitPlaneArg { path, channel, plane }): Parameters<BitPlaneArg>) -> Result<CallToolResult, ErrorData> {
+    fn bit_plane(
+        &self,
+        Parameters(BitPlaneArg {
+            path,
+            channel,
+            plane,
+        }): Parameters<BitPlaneArg>,
+    ) -> Result<CallToolResult, ErrorData> {
         self.note(format!("bit_plane({path}, {channel}, {plane})"));
         let (png, w, h, name) = op_bit_plane(&path, &channel, plane).map_err(Self::err)?;
         Ok(Self::image_result(format!("{name}（{w}x{h}）"), png))
     }
 
-    #[tool(description = "按指定位平面/通道/位序/方向提取数据，返回 hex+ascii 预览与原始字节(base64)")]
-    fn extract_data(&self, Parameters(arg): Parameters<ExtractArg>) -> Result<CallToolResult, ErrorData> {
+    #[tool(
+        description = "按指定位平面/通道/位序/方向提取数据，返回 hex+ascii 预览与原始字节(base64)"
+    )]
+    fn extract_data(
+        &self,
+        Parameters(arg): Parameters<ExtractArg>,
+    ) -> Result<CallToolResult, ErrorData> {
         self.note(format!("extract_data({})", arg.path));
         let (preview, data) = op_extract(
             &arg.path,
@@ -457,51 +549,76 @@ impl StegMcp {
         )
         .map_err(Self::err)?;
         Ok(CallToolResult::success(vec![
-            Content::text(format!("共 {} 字节。预览:\n{}", data.len(), preview)),
-            Content::text(format!("data_base64: {}", b64(&data))),
+            ContentBlock::text(format!("共 {} 字节。预览:\n{}", data.len(), preview)),
+            ContentBlock::text(format!("data_base64: {}", b64(&data))),
         ]))
     }
 
-    #[tool(description = "自动尝试一组常见 LSB 提取配置，汇总可疑可打印串/flag 候选（CTF 自动解题首选）")]
-    fn auto_lsb(&self, Parameters(AutoArg { path, min_len }): Parameters<AutoArg>) -> Result<CallToolResult, ErrorData> {
+    #[tool(
+        description = "自动尝试一组常见 LSB 提取配置，汇总可疑可打印串/flag 候选（CTF 自动解题首选）"
+    )]
+    fn auto_lsb(
+        &self,
+        Parameters(AutoArg { path, min_len }): Parameters<AutoArg>,
+    ) -> Result<CallToolResult, ErrorData> {
         self.note(format!("auto_lsb({path})"));
         let report = op_auto_lsb(&path, min_len.unwrap_or(6)).map_err(Self::err)?;
-        Ok(CallToolResult::success(vec![Content::text(report)]))
+        Ok(CallToolResult::success(vec![ContentBlock::text(report)]))
     }
 
     #[tool(description = "把两张图按模式(0..=12)合成并以 PNG 返回")]
-    fn combine_images(&self, Parameters(CombineArg { path1, path2, mode }): Parameters<CombineArg>) -> Result<CallToolResult, ErrorData> {
+    fn combine_images(
+        &self,
+        Parameters(CombineArg { path1, path2, mode }): Parameters<CombineArg>,
+    ) -> Result<CallToolResult, ErrorData> {
         self.note(format!("combine_images({path1}, {path2}, {mode})"));
         let (png, w, h, name) = op_combine(&path1, &path2, mode).map_err(Self::err)?;
         Ok(Self::image_result(format!("合成 [{name}]（{w}x{h}）"), png))
     }
 
     #[tool(description = "立体图：图像与自身水平偏移版本逐像素 XOR，返回 PNG")]
-    fn stereo(&self, Parameters(StereoArg { path, offset }): Parameters<StereoArg>) -> Result<CallToolResult, ErrorData> {
+    fn stereo(
+        &self,
+        Parameters(StereoArg { path, offset }): Parameters<StereoArg>,
+    ) -> Result<CallToolResult, ErrorData> {
         self.note(format!("stereo({path}, {offset})"));
         let (png, w, h) = op_stereo(&path, offset).map_err(Self::err)?;
-        Ok(Self::image_result(format!("立体图 偏移={offset}（{w}x{h}）"), png))
+        Ok(Self::image_result(
+            format!("立体图 偏移={offset}（{w}x{h}）"),
+            png,
+        ))
     }
 
-    #[tool(description = "返回图片（GIF/APNG/WebP）的帧数")]
-    fn frame_count(&self, Parameters(PathArg { path }): Parameters<PathArg>) -> Result<CallToolResult, ErrorData> {
+    #[tool(description = "返回 GIF 或 APNG 的帧数，其他格式按单帧处理")]
+    fn frame_count(
+        &self,
+        Parameters(PathArg { path }): Parameters<PathArg>,
+    ) -> Result<CallToolResult, ErrorData> {
         self.note(format!("frame_count({path})"));
         let n = op_frame_count(&path).map_err(Self::err)?;
-        Ok(CallToolResult::success(vec![Content::text(format!("帧数: {n}"))]))
+        Ok(CallToolResult::success(vec![ContentBlock::text(format!(
+            "帧数: {n}"
+        ))]))
     }
 
     #[tool(description = "提取第 index 帧并以 PNG 返回")]
-    fn extract_frame(&self, Parameters(FrameArg { path, index }): Parameters<FrameArg>) -> Result<CallToolResult, ErrorData> {
+    fn extract_frame(
+        &self,
+        Parameters(FrameArg { path, index }): Parameters<FrameArg>,
+    ) -> Result<CallToolResult, ErrorData> {
         self.note(format!("extract_frame({path}, {index})"));
         let (png, w, h, total) = op_extract_frame(&path, index).map_err(Self::err)?;
-        Ok(Self::image_result(format!("帧 {}/{}（{w}x{h}）", index + 1, total), png))
+        Ok(Self::image_result(
+            format!("帧 {}/{}（{w}x{h}）", index + 1, total),
+            png,
+        ))
     }
 }
 
 #[tool_handler(router = self.tool_router)]
 impl ServerHandler for StegMcp {
-    fn get_info(&self) -> ServerInfo {
-        ServerInfo::new(ServerCapabilities::builder().enable_tools().build())
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
     }
 }
 
@@ -543,7 +660,10 @@ pub fn spawn_http_server(
     let ct_thread = ct.clone();
 
     let join = std::thread::spawn(move || {
-        let rt = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+        let rt = match tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+        {
             Ok(rt) => rt,
             Err(e) => {
                 let _ = tx.send(Err(format!("tokio 运行时启动失败: {e}")));
@@ -587,7 +707,11 @@ pub fn spawn_http_server(
         });
     });
 
-    McpHandle { ct, bind_rx: rx, join: Some(join) }
+    McpHandle {
+        ct,
+        bind_rx: rx,
+        join: Some(join),
+    }
 }
 
 /// Bearer 令牌校验中间件。
@@ -607,7 +731,11 @@ async fn auth_middleware(
     if ok {
         next.run(req).await
     } else {
-        (axum::http::StatusCode::UNAUTHORIZED, "missing or invalid bearer token").into_response()
+        (
+            axum::http::StatusCode::UNAUTHORIZED,
+            "missing or invalid bearer token",
+        )
+            .into_response()
     }
 }
 
@@ -626,7 +754,10 @@ mod tests {
     }
 
     fn embed_blue_lsb(img: &mut RgbaImage, msg: &[u8]) {
-        let bits: Vec<u8> = msg.iter().flat_map(|b| (0..8).rev().map(move |i| (b >> i) & 1)).collect();
+        let bits: Vec<u8> = msg
+            .iter()
+            .flat_map(|b| (0..8).rev().map(move |i| (b >> i) & 1))
+            .collect();
         let w = img.width();
         for (k, &bit) in bits.iter().enumerate() {
             let x = (k as u32) % w;
@@ -661,7 +792,8 @@ mod tests {
         let flag = b"flag{mcp_extract_ok}";
         embed_blue_lsb(&mut img, flag);
         let path = write_tmp_png("mcp_extract.png", &img);
-        let (_preview, data) = op_extract(&path, &[], &[], &[0], &[], "msb", "row", "rgb", None).unwrap();
+        let (_preview, data) =
+            op_extract(&path, &[], &[], &[0], &[], "msb", "row", "rgb", None).unwrap();
         assert_eq!(&data[..flag.len()], flag);
     }
 
@@ -671,7 +803,10 @@ mod tests {
         embed_blue_lsb(&mut img, b"flag{auto_lsb_works}");
         let path = write_tmp_png("mcp_auto.png", &img);
         let report = op_auto_lsb(&path, 6).unwrap();
-        assert!(report.contains("flag{auto_lsb_works}"), "auto_lsb 应找到 flag:\n{report}");
+        assert!(
+            report.contains("flag{auto_lsb_works}"),
+            "auto_lsb 应找到 flag:\n{report}"
+        );
     }
 
     #[test]
@@ -714,7 +849,17 @@ mod tests {
         let status_line = |token: Option<&str>| -> String {
             let mut s = std::net::TcpStream::connect(&addr).unwrap();
             s.set_read_timeout(Some(Duration::from_secs(3))).ok();
-            let body = "{}";
+            let body = serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-11-25",
+                    "capabilities": {},
+                    "clientInfo": {"name": "stegsolve-test", "version": "1"}
+                }
+            })
+            .to_string();
             let mut req = format!(
                 "POST /mcp HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\n\
                  Accept: application/json, text/event-stream\r\nContent-Length: {}\r\n",
@@ -724,7 +869,7 @@ mod tests {
                 req.push_str(&format!("Authorization: Bearer {t}\r\n"));
             }
             req.push_str("Connection: close\r\n\r\n");
-            req.push_str(body);
+            req.push_str(&body);
             s.write_all(req.as_bytes()).unwrap();
             let mut buf = [0u8; 256];
             let n = s.read(&mut buf).unwrap_or(0);
@@ -738,7 +883,10 @@ mod tests {
         let no_auth = status_line(None);
         assert!(no_auth.contains("401"), "无令牌应 401，实际: {no_auth}");
         let with_auth = status_line(Some("secret-token"));
-        assert!(!with_auth.contains("401"), "带正确令牌不应 401，实际: {with_auth}");
+        assert!(
+            with_auth.starts_with("HTTP/1.1 200 "),
+            "MCP initialization failed: {with_auth}"
+        );
 
         handle.stop();
     }

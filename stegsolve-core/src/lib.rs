@@ -10,13 +10,13 @@
 //! - [`combine`]   双图合成（补齐了原本缺失的 SUB/MUL/Lightest/Darkest 等模式）
 //! - [`rng`]       一个无依赖的可重现伪随机数发生器（供随机颜色映射使用）
 
-pub mod transform;
-pub mod extract;
-pub mod stereo;
 pub mod combine;
+pub mod extract;
 pub mod rng;
+pub mod stereo;
+pub mod transform;
 
-pub use transform::Transform;
-pub use extract::{ExtractOptions, BitOrder, ExtractDirection, RgbOrder, ChannelMask};
+pub use combine::{CombineMode, CombineTransform};
+pub use extract::{BitOrder, ChannelMask, ExtractDirection, ExtractOptions, RgbOrder};
 pub use stereo::StereoTransform;
-pub use combine::{CombineTransform, CombineMode};
+pub use transform::Transform;

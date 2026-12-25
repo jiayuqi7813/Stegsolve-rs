@@ -205,7 +205,12 @@ pub struct CombineTransform {
 impl CombineTransform {
     pub fn new(img1: RgbaImage, img2: RgbaImage) -> Self {
         let result = combine(&img1, &img2, CombineMode::Xor);
-        Self { img1, img2, mode: CombineMode::Xor, result }
+        Self {
+            img1,
+            img2,
+            mode: CombineMode::Xor,
+            result,
+        }
     }
 
     pub fn get_image(&self) -> &RgbaImage {

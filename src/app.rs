@@ -24,7 +24,7 @@ use stegsolve_core::stereo::StereoTransform;
 use stegsolve_core::transform::Transform;
 
 /// 标签页种类。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Tab {
     Image,
     Extract,
@@ -81,8 +81,17 @@ impl Default for McpState {
 impl McpState {
     fn start(&mut self) {
         let port: u16 = self.port_text.trim().parse().unwrap_or(7878);
-        let token = if self.require_token { Some(self.token.clone()) } else { None };
-        self.handle = Some(mcp::spawn_http_server(port, token, self.log.clone(), self.requests.clone()));
+        let token = if self.require_token {
+            Some(self.token.clone())
+        } else {
+            None
+        };
+        self.handle = Some(mcp::spawn_http_server(
+            port,
+            token,
+            self.log.clone(),
+            self.requests.clone(),
+        ));
         self.running = true;
         self.status = "启动中…".to_string();
         self.url.clear();
@@ -179,7 +188,10 @@ impl Document {
         channels.set(Channel::Red, 0, true);
         channels.set(Channel::Green, 0, true);
         channels.set(Channel::Blue, 0, true);
-        let extract_opt = ExtractOptions { channels, ..Default::default() };
+        let extract_opt = ExtractOptions {
+            channels,
+            ..Default::default()
+        };
 
         Some(Self {
             path: path.to_string_lossy().to_string(),
@@ -250,7 +262,10 @@ impl StegApp {
 
     fn save_current(&self) {
         if let Some(doc) = &self.doc {
-            if let Some(mut path) = rfd::FileDialog::new().set_file_name("solved.png").save_file() {
+            if let Some(mut path) = rfd::FileDialog::new()
+                .set_file_name("solved.png")
+                .save_file()
+            {
                 if path.extension().is_none() {
                     path.set_extension("png");
                 }
@@ -263,28 +278,28 @@ impl StegApp {
 }
 
 impl eframe::App for StegApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         // 拖放打开
-        let dropped = ctx.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone()));
+        let dropped = ui.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf()));
         if let Some(path) = dropped {
             self.open_path(&path);
         }
 
         // 顶部菜单栏
-        egui::TopBottomPanel::top("menu_bar").show(ctx, |ui| {
-            egui::menu::bar(ui, |ui| {
+        egui::Panel::top("menu_bar").show(ui, |ui| {
+            egui::MenuBar::new().ui(ui, |ui| {
                 ui.menu_button("文件", |ui| {
                     if ui.button("打开").clicked() {
                         self.open_image_dialog();
-                        ui.close_menu();
+                        ui.close();
                     }
                     if ui.button("另存为").clicked() {
                         self.save_current();
-                        ui.close_menu();
+                        ui.close();
                     }
                     ui.separator();
                     if ui.button("退出").clicked() {
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                     }
                 });
                 ui.menu_button("分析", |ui| {
@@ -297,20 +312,20 @@ impl eframe::App for StegApp {
                     ] {
                         if ui.button(label).clicked() {
                             self.pending_open.push(tab);
-                            ui.close_menu();
+                            ui.close();
                         }
                     }
                 });
                 ui.menu_button("工具", |ui| {
                     if ui.button("MCP 服务（供大模型调用）").clicked() {
                         self.pending_open.push(Tab::Mcp);
-                        ui.close_menu();
+                        ui.close();
                     }
                 });
                 ui.menu_button("帮助", |ui| {
                     if ui.button("关于").clicked() {
                         self.show_about = true;
-                        ui.close_menu();
+                        ui.close();
                     }
                 });
                 ui.separator();
@@ -335,9 +350,9 @@ impl eframe::App for StegApp {
                 .collapsible(false)
                 .resizable(false)
                 .open(&mut open)
-                .show(ctx, |ui| {
+                .show(ui.ctx(), |ui| {
                     ui.label(RichText::new("StegSolve-rs").strong());
-                    ui.label("版本: 0.3.0 (egui 0.33 + egui_dock 单窗口；内置 MCP 服务)");
+                    ui.label("版本: 0.3.0 (egui 0.36 + egui_dock 单窗口；内置 MCP 服务)");
                     ui.label("基于 Rust + egui 重构的图像隐写分析工具");
                     ui.label("作者: Sn1waR");
                 });
@@ -345,10 +360,13 @@ impl eframe::App for StegApp {
         }
 
         // Dock 区域
-        let mut viewer = Viewer { doc: &mut self.doc, mcp: &mut self.mcp };
+        let mut viewer = Viewer {
+            doc: &mut self.doc,
+            mcp: &mut self.mcp,
+        };
         DockArea::new(&mut self.dock)
-            .style(Style::from_egui(ctx.style().as_ref()))
-            .show(ctx, &mut viewer);
+            .style(Style::from_egui(ui.style().as_ref()))
+            .show_inside(ui, &mut viewer);
     }
 }
 
@@ -360,12 +378,15 @@ struct Viewer<'a> {
 
 impl TabViewer for Viewer<'_> {
     type Tab = Tab;
+    fn id(&mut self, tab: &mut Self::Tab) -> egui::Id {
+        egui::Id::unique(*tab)
+    }
 
     fn title(&mut self, tab: &mut Self::Tab) -> egui::WidgetText {
         tab.title().into()
     }
 
-    fn closeable(&mut self, tab: &mut Self::Tab) -> bool {
+    fn is_closeable(&self, tab: &Self::Tab) -> bool {
         // 图像主视图不可关闭，其余可关闭
         *tab != Tab::Image
     }
@@ -379,7 +400,10 @@ impl TabViewer for Viewer<'_> {
         match self.doc {
             None => {
                 ui.centered_and_justified(|ui| {
-                    ui.label(RichText::new("请先打开一张图片\n（菜单 → 文件 → 打开，或直接拖入图片）").weak());
+                    ui.label(
+                        RichText::new("请先打开一张图片\n（菜单 → 文件 → 打开，或直接拖入图片）")
+                            .weak(),
+                    );
                 });
             }
             Some(doc) => match tab {
@@ -423,10 +447,17 @@ fn mcp_tab(ui: &mut Ui, mcp: &mut McpState) {
 
     ui.separator();
     ui.horizontal(|ui| {
-        let col = if mcp.running { Color32::from_rgb(0x35, 0xc0, 0x59) } else { Color32::GRAY };
+        let col = if mcp.running {
+            Color32::from_rgb(0x35, 0xc0, 0x59)
+        } else {
+            Color32::GRAY
+        };
         ui.colored_label(col, "●");
         ui.label(format!("状态: {}", mcp.status));
-        ui.label(format!("已处理请求: {}", mcp.requests.load(Ordering::Relaxed)));
+        ui.label(format!(
+            "已处理请求: {}",
+            mcp.requests.load(Ordering::Relaxed)
+        ));
     });
 
     if !mcp.url.is_empty() {
@@ -447,7 +478,12 @@ fn mcp_tab(ui: &mut Ui, mcp: &mut McpState) {
             });
             ui.label(RichText::new("客户端需在请求头带: Authorization: Bearer <令牌>").weak());
         }
-        ui.label(RichText::new("提示：在 Claude Desktop / Cline 等里把上面的 URL 添加为自定义 MCP/HTTP 连接器。").weak());
+        ui.label(
+            RichText::new(
+                "提示：在 Claude Desktop / Cline 等里把上面的 URL 添加为自定义 MCP/HTTP 连接器。",
+            )
+            .weak(),
+        );
     }
 
     ui.separator();
@@ -491,7 +527,7 @@ fn show_image(ui: &mut Ui, tex: &TextureHandle, zoom: f32) {
     egui::ScrollArea::both()
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            let size = tex.size_vec2() * zoom;
+            let size = tex.resolution_vec2() * zoom;
             ui.image(egui::load::SizedTexture::new(tex.id(), size));
         });
 }
@@ -527,7 +563,10 @@ fn image_tab(ui: &mut Ui, doc: &mut Document) {
             }
         }
         if ui.button("另存为").clicked() {
-            if let Some(mut path) = rfd::FileDialog::new().set_file_name("solved.png").save_file() {
+            if let Some(mut path) = rfd::FileDialog::new()
+                .set_file_name("solved.png")
+                .save_file()
+            {
                 if path.extension().is_none() {
                     path.set_extension("png");
                 }
@@ -586,7 +625,10 @@ fn stereo_tab(ui: &mut Ui, doc: &mut Document) {
         ui.label(RichText::new(doc.stereo.get_text()).strong());
         ui.separator();
         if ui.button("保存").clicked() {
-            if let Some(mut path) = rfd::FileDialog::new().set_file_name("stereo.png").save_file() {
+            if let Some(mut path) = rfd::FileDialog::new()
+                .set_file_name("stereo.png")
+                .save_file()
+            {
                 if path.extension().is_none() {
                     path.set_extension("png");
                 }
@@ -651,7 +693,7 @@ fn combine_tab(ui: &mut Ui, doc: &mut Document) {
     // 拖放第二张图
     let dropped = ui
         .ctx()
-        .input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone()));
+        .input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf()));
 
     ui.horizontal_wrapped(|ui| {
         if ui.button("打开第二张图片").clicked() {
@@ -676,8 +718,9 @@ fn combine_tab(ui: &mut Ui, doc: &mut Document) {
             ui.label(RichText::new(c.get_text()).strong());
             ui.separator();
             if ui.button("保存").clicked() {
-                if let Some(mut path) =
-                    rfd::FileDialog::new().set_file_name("combined.png").save_file()
+                if let Some(mut path) = rfd::FileDialog::new()
+                    .set_file_name("combined.png")
+                    .save_file()
                 {
                     if path.extension().is_none() {
                         path.set_extension("png");
@@ -710,8 +753,12 @@ fn combine_tab(ui: &mut Ui, doc: &mut Document) {
             show_image(ui, tex, 1.0);
         }
         ui.label(
-            RichText::new(format!("模式 {}/{}（◀ ▶ 切换）", c.mode().index() + 1, NUM_MODES))
-                .weak(),
+            RichText::new(format!(
+                "模式 {}/{}（◀ ▶ 切换）",
+                c.mode().index() + 1,
+                NUM_MODES
+            ))
+            .weak(),
         );
     }
 }
@@ -767,40 +814,58 @@ fn extract_tab(ui: &mut Ui, doc: &mut Document) {
 
         ui.separator();
         ui.heading("提取选项");
-        egui::Grid::new("opt_grid").spacing([12.0, 6.0]).show(ui, |ui| {
-            ui.label("提取方向:");
-            ui.horizontal(|ui| {
-                ui.radio_value(&mut doc.extract_opt.direction, ExtractDirection::Row, "按行");
-                ui.radio_value(&mut doc.extract_opt.direction, ExtractDirection::Column, "按列");
-            });
-            ui.end_row();
+        egui::Grid::new("opt_grid")
+            .spacing([12.0, 6.0])
+            .show(ui, |ui| {
+                ui.label("提取方向:");
+                ui.horizontal(|ui| {
+                    ui.radio_value(
+                        &mut doc.extract_opt.direction,
+                        ExtractDirection::Row,
+                        "按行",
+                    );
+                    ui.radio_value(
+                        &mut doc.extract_opt.direction,
+                        ExtractDirection::Column,
+                        "按列",
+                    );
+                });
+                ui.end_row();
 
-            ui.label("位顺序:");
-            ui.horizontal(|ui| {
-                ui.radio_value(&mut doc.extract_opt.bit_order, BitOrder::MsbFirst, "MSB 优先");
-                ui.radio_value(&mut doc.extract_opt.bit_order, BitOrder::LsbFirst, "LSB 优先");
-            });
-            ui.end_row();
+                ui.label("位顺序:");
+                ui.horizontal(|ui| {
+                    ui.radio_value(
+                        &mut doc.extract_opt.bit_order,
+                        BitOrder::MsbFirst,
+                        "MSB 优先",
+                    );
+                    ui.radio_value(
+                        &mut doc.extract_opt.bit_order,
+                        BitOrder::LsbFirst,
+                        "LSB 优先",
+                    );
+                });
+                ui.end_row();
 
-            ui.label("通道顺序:");
-            ui.horizontal_wrapped(|ui| {
-                for (label, val) in [
-                    ("RGB", RgbOrder::Rgb),
-                    ("RBG", RgbOrder::Rbg),
-                    ("GRB", RgbOrder::Grb),
-                    ("GBR", RgbOrder::Gbr),
-                    ("BRG", RgbOrder::Brg),
-                    ("BGR", RgbOrder::Bgr),
-                ] {
-                    ui.radio_value(&mut doc.extract_opt.rgb_order, val, label);
-                }
-            });
-            ui.end_row();
+                ui.label("通道顺序:");
+                ui.horizontal_wrapped(|ui| {
+                    for (label, val) in [
+                        ("RGB", RgbOrder::Rgb),
+                        ("RBG", RgbOrder::Rbg),
+                        ("GRB", RgbOrder::Grb),
+                        ("GBR", RgbOrder::Gbr),
+                        ("BRG", RgbOrder::Brg),
+                        ("BGR", RgbOrder::Bgr),
+                    ] {
+                        ui.radio_value(&mut doc.extract_opt.rgb_order, val, label);
+                    }
+                });
+                ui.end_row();
 
-            ui.label("预览十六进制:");
-            ui.checkbox(&mut doc.extract_opt.include_hex, "");
-            ui.end_row();
-        });
+                ui.label("预览十六进制:");
+                ui.checkbox(&mut doc.extract_opt.include_hex, "");
+                ui.end_row();
+            });
 
         ui.separator();
         ui.horizontal(|ui| {
@@ -809,13 +874,19 @@ fn extract_tab(ui: &mut Ui, doc: &mut Document) {
             }
             if ui.button("保存二进制").clicked() {
                 let data = generate_extract(doc.transform.original_image(), &doc.extract_opt);
-                if let Some(path) = rfd::FileDialog::new().set_file_name("extract.bin").save_file() {
+                if let Some(path) = rfd::FileDialog::new()
+                    .set_file_name("extract.bin")
+                    .save_file()
+                {
                     let _ = std::fs::write(&path, &data);
                 }
             }
             if ui.button("保存文本").clicked() {
                 regenerate_preview(doc);
-                if let Some(path) = rfd::FileDialog::new().set_file_name("extract.txt").save_file() {
+                if let Some(path) = rfd::FileDialog::new()
+                    .set_file_name("extract.txt")
+                    .save_file()
+                {
                     let _ = std::fs::write(&path, doc.extract_preview.as_bytes());
                 }
             }
